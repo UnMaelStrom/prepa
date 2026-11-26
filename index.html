@@ -1,0 +1,68 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#1d2433"><link rel="manifest" href="manifest.json"><title>Prépa</title>
+<style>
+:root{--bg:#f5f6f2;--ink:#1d2433;--mut:#6b7385;--line:#d9dccf;--acc:#2f5bea;--ok:#2e7d4f;--ko:#c2412d;--card:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#141821;--ink:#e8eaf0;--mut:#98a0b3;--line:#2a3142;--acc:#7f9dff;--ok:#5fc08a;--ko:#ff8a73;--card:#1c2230}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 calc(70px + env(safe-area-inset-bottom))}
+main{max-width:640px;margin:0 auto;padding:16px}h1{font-size:1.5rem;margin:.2em 0 .6em}h2{font-size:1.05rem;margin:1.4em 0 .5em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin:8px 0}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.sp{justify-content:space-between}.mut{color:var(--mut);font-size:.88rem}
+input,select,textarea,button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--card);width:100%}
+button{width:auto;cursor:pointer;background:var(--ink);color:var(--bg);border:0;font-weight:600}button.s{background:none;color:var(--ink);border:1px solid var(--line)}
+button.ok{background:var(--ok);color:#fff}button.ko{background:var(--ko);color:#fff}
+form{display:grid;gap:8px}.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;color:var(--mut);border-radius:0;padding:14px 4px}nav button.on{color:var(--acc);box-shadow:inset 0 2px var(--acc)}
+.tag{font-size:.78rem;padding:2px 8px;border-radius:99px;border:1px solid var(--line)}.t-rate,.t-bloque{color:var(--ko);border-color:var(--ko)}.t-seul{color:var(--ok);border-color:var(--ok)}
+#ov{position:fixed;inset:0;background:#000c;display:none;overflow:auto;padding:16px;z-index:9}#ov img{width:100%;margin:8px 0;border-radius:8px}
+</style></head><body><main id="app"></main><div id="ov" onclick="this.style.display='none'"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const sb=supabase.createClient('https://sqwfjlivdymejtktzzxm.supabase.co','sb_publishable_k9DZnzI_CFe2rhOFbavZoQ_dO7i6umI');
+const SUBJ=['Maths','Physique','SI','Anglais','Espagnol'],INT=[3,10,30],ETYPE=['Calcul','Signe','Méthode','Oubli de cours','Hypothèse non vérifiée','Rédaction','Unités','Lecture d’énoncé'];
+const STAT={seul:'Réussi seul',aide:'Réussi avec aide',rate:'Raté',bloque:'Bloqué'};
+let S={tab:'today',ex:[],er:[],att:[],user:null,f:''};
+const $=s=>document.querySelector(s),esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const day=n=>{const d=new Date();d.setDate(d.getDate()+n);return d.toLocaleDateString('sv')};
+const opts=a=>a.map(x=>`<option>${x}</option>`).join('');
+async function init(){const{data}=await sb.auth.getSession();S.user=data.session?.user;S.user?load():login()}
+function login(msg=''){$('#app').innerHTML=`<h1>Prépa</h1><form onsubmit="auth(event)"><input name=e type=email placeholder="E-mail" required><input name=p type=password placeholder="Mot de passe (6+ caractères)" required minlength=6><div class=row><button name=a value=in>Se connecter</button><button class=s name=a value=up>Créer un compte</button></div><p class=mut>${msg}</p></form>`}
+async function auth(ev){ev.preventDefault();const f=ev.target,e=f.e.value,p=f.p.value,up=ev.submitter.value=='up';
+const r=up?await sb.auth.signUp({email:e,password:p}):await sb.auth.signInWithPassword({email:e,password:p});
+if(r.error)return login(r.error.message);if(up&&!r.data.session)return login('Compte créé. Confirme ton e-mail puis connecte-toi.');S.user=r.data.user;load()}
+async function load(){const[a,b,c]=await Promise.all([sb.from('exercises').select('*').order('created_at',{ascending:false}),sb.from('errors').select('*').order('created_at',{ascending:false}),sb.from('attachments').select('id,exercise_id,error_id,path')]);
+S.ex=a.data||[];S.er=b.data||[];S.att=c.data||[];render()}
+function nav(){return`<nav>${[['today','Aujourd’hui'],['ex','Exercices'],['er','Erreurs'],['set','Réglages']].map(([k,l])=>`<button class="${S.tab==k?'on':''}" onclick="S.tab='${k}';render()">${l}</button>`).join('')}</nav>`}
+function render(){const v={today:vToday,ex:vEx,er:vEr,set:vSet}[S.tab]();$('#app').innerHTML=v+nav()}
+const nAtt=(k,id)=>S.att.filter(a=>a[k]==id).length;
+const clip=(k,id)=>nAtt(k,id)?`<button class=s onclick="showFiles('${k}','${id}')">📎 ${nAtt(k,id)}</button>`:'';
+function vToday(){const t=day(0),due=S.ex.filter(e=>!e.mastered&&e.next_review&&e.next_review<=t),show=due.slice(0,5);
+const wk=S.ex.filter(e=>e.created_at>day(-7)).length;
+return`<h1>Aujourd’hui</h1><p class=mut>${due.length} exercice(s) à refaire · ${wk} ajouté(s) cette semaine</p>${show.map(e=>`<div class=card><div class="row sp"><b>${esc(e.subject)} · ${esc(e.chapter)}</b>${clip('exercise_id',e.id)}</div><div>${esc(e.ref)}</div><div class=mut>${esc(e.note||'')}</div><div class=row style="margin-top:8px"><button class=ok onclick="review('${e.id}',1)">Réussi</button><button class=ko onclick="review('${e.id}',0)">Raté</button><span class=mut>${e.fails} échec(s) · ${e.successes}/3</span></div></div>`).join('')||'<div class=card>Rien à refaire aujourd’hui. Ajoute un exercice dans l’onglet Exercices.</div>'}${due.length>5?`<p class=mut>${due.length-5} autres en attente, on y va 5 par 5.</p>`:''}`}
+async function review(id,ok){const e=S.ex.find(x=>x.id==id);let u;
+if(ok){const s=e.successes+1,m=s>=3;u={successes:s,mastered:m,next_review:m?null:day(INT[s])}}else u={successes:0,fails:e.fails+1,next_review:day(INT[0])};
+await sb.from('exercises').update(u).eq('id',id);load()}
+function vEx(){const chs=[...new Set(S.ex.map(e=>e.chapter))],list=S.ex.filter(e=>!S.f||e.subject==S.f);
+return`<h1>Exercices</h1><form onsubmit="addEx(event)" class=card><div class=g2><select name=subject>${opts(SUBJ)}</select><input name=chapter list=chs placeholder="Chapitre" required></div><datalist id=chs>${opts(chs)}</datalist><input name=ref placeholder="Source + n° (ex. TD 12, ex. 3)" required><div class=g2><select name=status>${Object.entries(STAT).map(([k,v])=>`<option value=${k}>${v}</option>`).join('')}</select><select name=difficulty><option value=1>Difficulté ★</option><option value=2 selected>Difficulté ★★</option><option value=3>Difficulté ★★★</option></select></div><div class=g2><input name=minutes type=number placeholder="Minutes"><input name=files type=file accept="image/*,application/pdf" multiple></div><textarea name=note rows=2 placeholder="Idée clé, piège, méthode"></textarea><button>Enregistrer</button></form>
+<select onchange="S.f=this.value;render()"><option value="">Toutes les matières</option>${SUBJ.map(s=>`<option ${S.f==s?'selected':''}>${s}</option>`).join('')}</select>
+${[...new Set(list.map(e=>e.chapter))].map(c=>{const L=list.filter(e=>e.chapter==c),r=L.filter(e=>e.status=='rate'||e.status=='bloque').length,g=L.filter(e=>e.mastered).length;return`<h2>${esc(c)} <span class=mut>${L.length} exos · ${r} ratés · ${g} acquis</span></h2>${L.map(e=>`<div class=card><div class="row sp"><span>${esc(e.ref)}</span><span class="tag t-${e.status}">${STAT[e.status]}</span></div><div class=mut>${esc(e.subject)} · ${'★'.repeat(e.difficulty||0)} ${e.minutes?e.minutes+' min':''} ${e.mastered?'· acquis':e.next_review?'· à refaire le '+e.next_review:''}</div>${e.note?`<div>${esc(e.note)}</div>`:''}<div class=row>${clip('exercise_id',e.id)}<button class=s onclick="del('exercises','${e.id}')">Supprimer</button></div></div>`).join('')}`}).join('')}`}
+async function addEx(ev){ev.preventDefault();const f=ev.target,st=f.status.value,bad=st=='rate'||st=='bloque'||st=='aide'||f.difficulty.value==3;
+const{data,error}=await sb.from('exercises').insert({subject:f.subject.value,chapter:f.chapter.value.trim(),ref:f.ref.value.trim(),status:st,difficulty:+f.difficulty.value,minutes:f.minutes.value||null,note:f.note.value||null,fails:(st=='rate'||st=='bloque')?1:0,next_review:bad?day(INT[0]):null}).select().single();
+if(error)return alert(error.message);await upload(f.files.files,'exercise_id',data.id);load()}
+function vEr(){const cnt={};S.er.forEach(e=>cnt[e.type]=(cnt[e.type]||0)+e.count);
+return`<h1>Erreurs</h1><form onsubmit="addEr(event)" class=card><div class=g2><select name=subject>${opts(SUBJ)}</select><input name=chapter placeholder="Chapitre"></div><select name=type>${opts(ETYPE)}</select><input name=cause placeholder="Cause"><input name=fix placeholder="Correction en une ligne"><input name=files type=file accept="image/*,application/pdf" multiple><button>Enregistrer</button></form>
+${Object.keys(cnt).length?`<p class=mut>Les plus fréquentes : ${Object.entries(cnt).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([k,v])=>`${esc(k)} (${v})`).join(', ')}</p>`:''}
+${S.er.map(e=>`<div class=card><div class="row sp"><b>${esc(e.type)}</b><span class=tag>× ${e.count}</span></div><div class=mut>${esc(e.subject)} · ${esc(e.chapter||'')}</div><div>${esc(e.cause||'')}</div><div>${esc(e.fix||'')}</div><div class=row><button class=s onclick="inc('${e.id}')">Refaite (+1)</button>${clip('error_id',e.id)}<button class=s onclick="del('errors','${e.id}')">Supprimer</button></div></div>`).join('')}`}
+async function addEr(ev){ev.preventDefault();const f=ev.target;const{data,error}=await sb.from('errors').insert({subject:f.subject.value,chapter:f.chapter.value||null,type:f.type.value,cause:f.cause.value||null,fix:f.fix.value||null}).select().single();
+if(error)return alert(error.message);await upload(f.files.files,'error_id',data.id);load()}
+async function inc(id){const e=S.er.find(x=>x.id==id);await sb.from('errors').update({count:e.count+1}).eq('id',id);load()}
+async function del(t,id){if(confirm('Supprimer ?')){await sb.from(t).delete().eq('id',id);load()}}
+async function shrink(file){if(!file.type.startsWith('image/'))return file;const b=await createImageBitmap(file),k=Math.min(1,1600/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);return new Promise(r=>c.toBlob(r,'image/jpeg',.7))}
+async function upload(files,col,id){for(const f of files){const b=await shrink(f),ext=f.type.startsWith('image/')?'jpg':'pdf',path=`${S.user.id}/${crypto.randomUUID()}.${ext}`;
+const u=await sb.storage.from('files').upload(path,b,{contentType:f.type.startsWith('image/')?'image/jpeg':f.type});if(u.error){alert(u.error.message);continue}
+await sb.from('attachments').insert({[col]:id,path})}}
+async function showFiles(col,id){const ov=$('#ov');ov.style.display='block';ov.innerHTML='<p style="color:#fff">Chargement…</p>';let h='';
+for(const a of S.att.filter(x=>x[col]==id)){const{data}=await sb.storage.from('files').createSignedUrl(a.path,3600);h+=a.path.endsWith('.pdf')?`<p><a style="color:#fff" href="${data.signedUrl}" target=_blank>Ouvrir le PDF</a></p>`:`<img src="${data.signedUrl}">`}ov.innerHTML=h+'<p style="color:#fff">Touche pour fermer</p>'}
+function vSet(){return`<h1>Réglages</h1><div class=card><p>${esc(S.user.email)}</p><div class=row><button onclick="csv()">Exporter en CSV</button><button class=s onclick="sb.auth.signOut().then(()=>location.reload())">Se déconnecter</button></div></div><p class=mut>L’export CSV contient les exercices et les erreurs, pas les images.</p>`}
+function csv(){const q=v=>`"${String(v??'').replace(/"/g,'""')}"`,out=(n,r)=>{const k=Object.keys(r[0]||{});const t=[k.join(',')].concat(r.map(x=>k.map(c=>q(x[c])).join(','))).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t],{type:'text/csv'}));a.download=n;a.click()};out('exercices.csv',S.ex);out('erreurs.csv',S.er)}
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');init();
+</script></body></html>
